@@ -13,8 +13,11 @@ from glpi_mcp.glpi_client import GlpiAPIError
 from glpi_mcp.glpi_client import GlpiClient
 from glpi_mcp.models import GlpiConfig
 from glpi_mcp.rsql import combine
+from glpi_mcp.inventory import ensure_inventory_writes_allowed
+from glpi_mcp.inventory import mark_untrusted
 from glpi_mcp.tools.common import CREATE_ANNOTATIONS
 from glpi_mcp.tools.common import DELETE_ANNOTATIONS
+from glpi_mcp.tools.common import DELETE_TAG
 from glpi_mcp.tools.common import READ_ANNOTATIONS
 from glpi_mcp.tools.common import READ_ONLY_TAG
 from glpi_mcp.tools.common import UPDATE_ANNOTATIONS
@@ -34,6 +37,10 @@ from glpi_mcp.tools.common import query_filter
 from glpi_mcp.tools.common import search
 from glpi_mcp.tools.common import write
 from glpi_mcp.tools.errors import fail
+
+
+def _maybe_untrusted(config: GlpiConfig, payload: Any) -> Any:
+    return mark_untrusted(payload) if config.inventory_mode else payload
 
 AssetTypeArg = Annotated[
     str,
@@ -85,7 +92,9 @@ def register_asset_tools(
                         types.add(f"Custom/{parts[2]}")
                     elif len(parts) == 2:
                         types.add(parts[1])
-            return {"count": len(types), "asset_types": sorted(types)}
+            return _maybe_untrusted(
+                config, {"count": len(types), "asset_types": sorted(types)}
+            )
         except Exception as e:
             await fail(ctx, "Error listing asset types", e)
 
@@ -140,7 +149,7 @@ def register_asset_tools(
                     query_filter(filters, filter),
                 ]
             )
-            return await search(
+            result = await search(
                 config,
                 transport,
                 endpoint,
@@ -150,6 +159,7 @@ def register_asset_tools(
                 limit=limit,
                 fields=fields,
             )
+            return _maybe_untrusted(config, result)
         except Exception as e:
             await fail(ctx, "Error searching assets", e)
 
@@ -186,7 +196,7 @@ def register_asset_tools(
                         if exc.status != 404:
                             raise
                         asset["infocom"] = None
-            return asset
+            return _maybe_untrusted(config, asset)
         except Exception as e:
             await fail(ctx, f"Error getting {asset_type} {asset_id}", e)
 
@@ -208,7 +218,10 @@ def register_asset_tools(
         """Create an asset."""
         try:
             endpoint = api_path("Assets", asset_type)
-            return await write(config, transport, "POST", endpoint, payload, "create")
+            result = await write(
+                config, transport, "POST", endpoint, payload, "create"
+            )
+            return _maybe_untrusted(config, result)
         except Exception as e:
             await fail(ctx, f"Error creating {asset_type}", e)
 
@@ -228,12 +241,15 @@ def register_asset_tools(
         """Update an asset; only the given properties change."""
         try:
             endpoint = api_path("Assets", asset_type, asset_id)
-            return await write(config, transport, "PATCH", endpoint, changes, "update")
+            result = await write(
+                config, transport, "PATCH", endpoint, changes, "update"
+            )
+            return _maybe_untrusted(config, result)
         except Exception as e:
             await fail(ctx, f"Error updating {asset_type} {asset_id}", e)
 
     @mcp.tool(
-        tags={"glpi", "assets", "write"},
+        tags={"glpi", "assets", "write", DELETE_TAG},
         annotations=DELETE_ANNOTATIONS,
     )
     async def glpi_delete_asset(
@@ -244,6 +260,7 @@ def register_asset_tools(
     ) -> dict:
         """Delete an asset: to the trash, or purged with force=true."""
         try:
+            ensure_inventory_writes_allowed(config)
             return await delete(
                 config, transport, api_path("Assets", asset_type, asset_id), force
             )

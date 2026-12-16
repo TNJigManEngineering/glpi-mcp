@@ -10,6 +10,7 @@ from fastmcp import FastMCP
 
 from glpi_mcp import retry
 from glpi_mcp.glpi_client import GlpiClient
+from glpi_mcp.inventory import INVENTORY_DISABLED_TAGS
 from glpi_mcp.models import GlpiConfig
 from glpi_mcp.tools import register_tools
 
@@ -213,6 +214,11 @@ def build_server(
     register_tools(mcp, config, transport)
     if read_only:
         mcp.enable(tags={"read-only"}, only=True)
+    disabled = set(config.disabled_tags)
+    if config.inventory_mode:
+        disabled |= set(INVENTORY_DISABLED_TAGS)
+    if disabled:
+        mcp.disable(tags=disabled)
     return mcp
 
 

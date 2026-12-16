@@ -9,10 +9,15 @@ from fastmcp import Context
 
 from glpi_mcp.glpi_client import GlpiAPIError
 from glpi_mcp.glpi_client import GlpiClient
+from glpi_mcp.inventory import mark_untrusted
 from glpi_mcp.models import GlpiConfig
 from glpi_mcp.tools.common import READ_ANNOTATIONS
 from glpi_mcp.tools.common import READ_ONLY_TAG
 from glpi_mcp.tools.errors import fail
+
+
+def _maybe_untrusted(config: GlpiConfig, payload: dict) -> dict:
+    return mark_untrusted(payload) if config.inventory_mode else payload
 
 
 def auth_mode(config: GlpiConfig) -> str:
@@ -82,6 +87,7 @@ def register_session_tools(
                 "profile_id": config.profile_id,
                 "read_only_mode": config.read_only_mode,
                 "dry_run_mode": config.dry_run_mode,
+                "inventory_mode": config.inventory_mode,
             }
         except Exception as e:
             await fail(ctx, "Error reading GLPI server info", e)
@@ -107,7 +113,9 @@ def register_session_tools(
                     # answers the question.
                     if exc.status not in (401, 403):
                         raise
-            return {"session": compact_session(session), "user": user}
+            return _maybe_untrusted(
+                config, {"session": compact_session(session), "user": user}
+            )
         except Exception as e:
             await fail(ctx, "Error reading the GLPI session", e)
 
@@ -123,6 +131,8 @@ def register_session_tools(
         """
         try:
             async with GlpiClient(config, transport=transport) as glpi:
-                return {"entity_tree": await glpi.get("Session/EntityTree")}
+                return _maybe_untrusted(
+                    config, {"entity_tree": await glpi.get("Session/EntityTree")}
+                )
         except Exception as e:
             await fail(ctx, "Error reading the entity tree", e)

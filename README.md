@@ -228,6 +228,9 @@ READ_ONLY_MODE=false
 # Dry-Run Mode
 DRY_RUN_MODE=false
 
+# Inventory Mode (assets/dropdowns/entities; no delete/purge/GraphQL)
+INVENTORY_MODE=false
+
 # Disabled Tags
 # Example: DISABLED_TAGS=assets,knowledgebase,graphql
 DISABLED_TAGS=
@@ -523,6 +526,29 @@ Write tools stay available but only return the request they would send
 DRY_RUN_MODE=true
 ```
 
+### Inventory Mode
+
+Optional inventory-only surface for asset management through an AI client.
+Off by default so upstream full-server behaviour is unchanged:
+
+```env
+INVENTORY_MODE=true
+```
+
+When enabled:
+
+- Tools are limited to session, assets, entities, and generic access restricted
+  to `Assets/*`, `Dropdowns/*` and `Administration/Entity*`
+- Create and update remain available; delete, purge and GraphQL are withheld
+  (discovery and execution both enforce this)
+- Asset types, dropdown values, manufacturers, models and locations are still
+  discovered dynamically from GLPI (nothing household- or entity-specific is
+  hard-coded)
+- Tool results mark GLPI-sourced text as untrusted data for the model
+
+Keep Tower-specific compose, secrets and tunnel settings outside this
+repository; configure `INVENTORY_MODE` in the deployment environment only.
+
 ### Tag-Based Tool Filtering
 
 You can disable specific categories of tools by setting disabled tags:
@@ -533,7 +559,7 @@ DISABLED_TAGS=assets,knowledgebase,graphql
 
 Tags: `session`, `generic`, `graphql`, `itil`, `tickets`, `projects`, `assets`,
 `administration`, `users`, `groups`, `entities`, `profiles`, `knowledgebase`,
-`documents`, `write`, `read-only`.
+`documents`, `write`, `delete`, `read-only`.
 
 ### Safe writes
 

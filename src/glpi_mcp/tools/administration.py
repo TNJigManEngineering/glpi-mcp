@@ -11,6 +11,7 @@ from fastmcp import Context
 from pydantic import Field
 
 from glpi_mcp.glpi_client import GlpiClient
+from glpi_mcp.inventory import mark_untrusted
 from glpi_mcp.models import GlpiConfig
 from glpi_mcp.rsql import build_filter
 from glpi_mcp.rsql import combine
@@ -28,6 +29,10 @@ from glpi_mcp.tools.common import any_of
 from glpi_mcp.tools.common import plain_text
 from glpi_mcp.tools.common import query_filter
 from glpi_mcp.tools.errors import fail
+
+
+def _maybe_untrusted(config: GlpiConfig, payload: Any) -> Any:
+    return mark_untrusted(payload) if config.inventory_mode else payload
 
 # Login names GLPI's /User/username/{username} route accepts.
 USERNAME_ROUTE = re.compile(r"^[A-Za-z0-9_]+$")
@@ -220,7 +225,7 @@ def register_administration_tools(
     ) -> dict:
         """Search entities (organizational units that scope items and rights)."""
         try:
-            return await search(
+            result = await search(
                 "Administration/Entity",
                 any_of(("name", "completename"), text),
                 filters,
@@ -230,6 +235,7 @@ def register_administration_tools(
                 start,
                 limit,
             )
+            return _maybe_untrusted(config, result)
         except Exception as e:
             await fail(ctx, "Error searching entities", e)
 
@@ -246,7 +252,10 @@ def register_administration_tools(
         """Get one entity by ID."""
         try:
             async with GlpiClient(config, transport=transport) as glpi:
-                return plain_text(await glpi.get(f"Administration/Entity/{entity_id}"))
+                return _maybe_untrusted(
+                    config,
+                    plain_text(await glpi.get(f"Administration/Entity/{entity_id}")),
+                )
         except Exception as e:
             await fail(ctx, f"Error getting entity {entity_id}", e)
 

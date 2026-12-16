@@ -115,6 +115,35 @@ async def test_read_only_mode_hides_write_tools(load_server, caplog):
     assert "Read-only mode is enabled" in caplog.text
 
 
+async def test_inventory_mode_hides_unrelated_tools(load_server, caplog):
+    caplog.set_level(logging.INFO)
+    names = await tool_names(load_server(INVENTORY_MODE="true"))
+
+    assert {
+        "glpi_list_asset_types",
+        "glpi_create_asset",
+        "glpi_update_asset",
+        "glpi_create_item",
+        "glpi_search_entities",
+    } <= names
+    assert "glpi_delete_asset" not in names
+    assert "glpi_delete_item" not in names
+    assert "glpi_graphql_query" not in names
+    assert "glpi_search_itil" not in names
+    assert "glpi_search_users" not in names
+    assert "Inventory mode is enabled" in caplog.text
+
+
+def test_inventory_instructions_name_no_withheld_tool(load_server):
+    instructions = load_server(register_tools=False, INVENTORY_MODE="true").mcp.instructions
+
+    assert "INVENTORY mode" in instructions
+    assert "untrusted" in instructions.lower()
+    assert "glpi_delete_item" not in instructions
+    assert "glpi_search_itil" not in instructions
+    assert "glpi_create_asset" in instructions or "glpi_create_item" in instructions
+
+
 async def test_disabled_tags_hide_matching_tools(load_server, caplog):
     caplog.set_level(logging.INFO)
     names = await tool_names(load_server(DISABLED_TAGS="knowledgebase, documents"))
@@ -258,6 +287,7 @@ def test_instructions_describe_the_safety_mode(load_server, env, expected, absen
     [
         {"READ_ONLY_MODE": "true"},
         {"READ_ONLY_MODE": "true", "DRY_RUN_MODE": "true"},
+        {"INVENTORY_MODE": "true"},
         {"DISABLED_TAGS": "assets,knowledgebase,graphql"},
         {"DISABLED_TAGS": "write"},
         {"DISABLED_TAGS": "generic, itil"},

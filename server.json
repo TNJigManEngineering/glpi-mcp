@@ -117,6 +117,13 @@
           "isSecret": false
         },
         {
+          "name": "INVENTORY_MODE",
+          "description": "Inventory-only tools: assets, dropdowns, locations, entities; create/update allowed; delete, purge and GraphQL disabled",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "DISABLED_TAGS",
           "description": "Comma-separated list of tags to disable tools for",
           "isRequired": false,
@@ -282,6 +289,13 @@
         {
           "name": "DRY_RUN_MODE",
           "description": "Write tools return the request they would send instead of changing GLPI",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "INVENTORY_MODE",
+          "description": "Inventory-only tools: assets, dropdowns, locations, entities; create/update allowed; delete, purge and GraphQL disabled",
           "default": "false",
           "isRequired": false,
           "isSecret": false
@@ -473,6 +487,13 @@
         {
           "name": "DRY_RUN_MODE",
           "description": "Write tools return the request they would send instead of changing GLPI",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "INVENTORY_MODE",
+          "description": "Inventory-only tools: assets, dropdowns, locations, entities; create/update allowed; delete, purge and GraphQL disabled",
           "default": "false",
           "isRequired": false,
           "isSecret": false
