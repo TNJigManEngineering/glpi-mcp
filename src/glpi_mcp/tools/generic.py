@@ -11,9 +11,9 @@ from fastmcp import Context
 from pydantic import Field
 
 from glpi_mcp.glpi_client import GlpiClient
-from glpi_mcp.inventory import INVENTORY_HTTP_METHODS
 from glpi_mcp.inventory import ensure_inventory_path
 from glpi_mcp.inventory import ensure_inventory_writes_allowed
+from glpi_mcp.inventory import inventory_methods_for_path
 from glpi_mcp.inventory import inventory_path_allowed
 from glpi_mcp.inventory import mark_untrusted
 from glpi_mcp.models import GlpiConfig
@@ -153,12 +153,10 @@ def _inventory_schema_names(doc: dict[str, Any]) -> set[str]:
     names: set[str] = set()
     for raw_path, operations in (doc.get("paths") or {}).items():
         path = raw_path.strip("/")
-        # OpenAPI paths may include `{id}`; allowlist ignores template segments.
-        concrete = "/".join(part for part in path.split("/") if not part.startswith("{"))
-        if not inventory_path_allowed(concrete):
+        if not inventory_path_allowed(path):
             continue
         _collect_schema_refs(operations, names)
-    # Expand one level of local $ref so nested inventory properties resolve.
+    # Expand local $ref so nested inventory properties resolve.
     schemas = (doc.get("components") or {}).get("schemas") or {}
     pending = set(names)
     while pending:
@@ -204,19 +202,20 @@ def register_generic_tools(
             async with GlpiClient(config, transport=transport) as glpi:
                 doc = await glpi.openapi()
             wanted = (prefix or "").strip("/").lower()
-            allowed_methods = (
-                INVENTORY_HTTP_METHODS if config.inventory_mode else HTTP_METHODS
-            )
             endpoints = []
             for raw_path, operations in sorted((doc.get("paths") or {}).items()):
                 path = raw_path.strip("/")
                 if wanted and not path.lower().startswith(wanted):
                     continue
-                if config.inventory_mode and not inventory_path_allowed(path):
-                    continue
+                if config.inventory_mode:
+                    allowed = inventory_methods_for_path(path)
+                    if allowed is None:
+                        continue
+                else:
+                    allowed = HTTP_METHODS
                 if not isinstance(operations, dict):
                     continue
-                methods = [m.upper() for m in allowed_methods if m in operations]
+                methods = [m.upper() for m in allowed if m in operations]
                 if not methods:
                     continue
                 first = operations[methods[0].lower()]

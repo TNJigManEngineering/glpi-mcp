@@ -538,9 +538,12 @@ INVENTORY_MODE=true
 When enabled:
 
 - Tools are limited to session, assets, entities, and generic access restricted
-  to `Assets/*`, `Dropdowns/*` and `Administration/Entity*`
-- Create and update remain available; delete, purge and GraphQL are withheld
-  (discovery and execution both enforce this)
+  to inventory `Assets` paths (including custom definitions and Infocom),
+  inventory dropdowns (`Location`, `Manufacturer`, `*Type`, `*Model`), and
+  read-only `Administration/Entity*`
+- Create and update remain available for assets and those dropdowns; entities
+  are read-only; delete, purge and GraphQL are withheld (discovery and
+  execution both enforce this)
 - Asset types, dropdown values, manufacturers, models and locations are still
   discovered dynamically from GLPI (nothing household- or entity-specific is
   hard-coded)

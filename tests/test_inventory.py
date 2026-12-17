@@ -1,4 +1,4 @@
-"""Inventory-only mode: tool surface, generic allowlist and untrusted marks."""
+"""Inventory-only mode: tool surface, path policy and untrusted marks."""
 
 import pytest
 from fastmcp import Client
@@ -6,6 +6,9 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
 from glpi_mcp.inventory import CONTENT_TRUST
+from glpi_mcp.inventory import ensure_inventory_path
+from glpi_mcp.inventory import inventory_dropdown_allowed
+from glpi_mcp.inventory import inventory_methods_for_path
 from glpi_mcp.inventory import inventory_path_allowed
 from glpi_mcp.inventory import mark_untrusted
 from glpi_mcp.models import GlpiConfig
@@ -29,10 +32,20 @@ INVENTORY_OPENAPI = {
     "paths": {
         "/Assets/Computer": {"get": {"summary": "List computers"}, "post": {}},
         "/Assets/Computer/{id}": {"get": {}, "patch": {}, "delete": {}},
-        "/Dropdowns/Location": {"get": {}},
+        "/Assets/Computer/{id}/Infocom": {"get": {}, "post": {}, "patch": {}},
+        "/Assets/Computer/{id}/Document": {"get": {}, "post": {}, "delete": {}},
+        "/Assets/Custom/Equipment": {"get": {}, "post": {}},
+        "/Assets/Custom/EquipmentType": {"get": {}, "post": {}},
+        "/Assets/Custom/EquipmentModel": {"get": {}, "post": {}},
+        "/Dropdowns/Location": {"get": {}, "post": {}, "patch": {}},
+        "/Dropdowns/Manufacturer": {"get": {}, "post": {}},
+        "/Dropdowns/ComputerType": {"get": {}, "post": {}},
+        "/Dropdowns/RequestType": {"get": {}, "post": {}},
+        "/Dropdowns/State": {"get": {}, "post": {}},
         "/Assistance/Ticket": {"get": {}, "post": {}, "delete": {}},
         "/Administration/User": {"get": {}},
-        "/Administration/Entity": {"get": {}},
+        "/Administration/Entity": {"get": {}, "post": {}, "patch": {}},
+        "/Administration/Entity/{id}": {"get": {}, "patch": {}},
         "/GraphQL": {"post": {}},
     },
     "components": {
@@ -50,6 +63,14 @@ INVENTORY_OPENAPI = {
                 "properties": {"id": {"type": "integer"}},
             },
             "Entity": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}},
+            },
+            "RequestType": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}},
+            },
+            "State": {
                 "type": "object",
                 "properties": {"id": {"type": "integer"}},
             },
@@ -113,9 +134,19 @@ INVENTORY_OPENAPI["paths"]["/Assistance/Ticket"]["get"]["responses"] = {
     [
         ("Assets/Computer", True),
         ("Assets/Custom/Equipment", True),
+        ("Assets/Custom/EquipmentType", True),
         ("Assets/Global", True),
+        ("Assets/Computer/3/Infocom", True),
+        ("Assets/Computer/{id}/Infocom", True),
+        ("Assets/Computer/3/Document", False),
+        ("Assets/Computer/3/Ticket", False),
         ("Dropdowns/Location", True),
         ("Dropdowns/Manufacturer", True),
+        ("Dropdowns/ComputerType", True),
+        ("Dropdowns/NetworkEquipmentModel", True),
+        ("Dropdowns/RequestType", False),
+        ("Dropdowns/State", False),
+        ("Dropdowns/ITILCategory", False),
         ("Administration/Entity", True),
         ("Administration/Entity/0", True),
         ("Administration/User", False),
@@ -129,6 +160,54 @@ INVENTORY_OPENAPI["paths"]["/Assistance/Ticket"]["get"]["responses"] = {
 )
 def test_inventory_path_allowlist(path, allowed):
     assert inventory_path_allowed(path) is allowed
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "ok"),
+    [
+        ("Administration/Entity", "GET", True),
+        ("Administration/Entity/0", "GET", True),
+        ("Administration/Entity", "POST", False),
+        ("Administration/Entity/0", "PATCH", False),
+        ("Assets/Computer", "POST", True),
+        ("Assets/Computer/1", "PATCH", True),
+        ("Assets/Computer/1/Infocom", "POST", True),
+        ("Assets/Computer/1/Document", "GET", False),
+        ("Dropdowns/Location", "POST", True),
+        ("Dropdowns/ComputerType", "PATCH", True),
+        ("Dropdowns/RequestType", "GET", False),
+        ("Dropdowns/State", "GET", False),
+    ],
+)
+def test_inventory_methods_per_path(path, method, ok):
+    allowed = inventory_methods_for_path(path)
+    if not ok:
+        if allowed is None:
+            return
+        assert method.lower() not in allowed
+        with pytest.raises(ValueError, match="inventory mode"):
+            ensure_inventory_path(path, method=method)
+        return
+    assert allowed is not None
+    assert method.lower() in allowed
+    ensure_inventory_path(path, method=method)
+
+
+@pytest.mark.parametrize(
+    ("name", "allowed"),
+    [
+        ("Location", True),
+        ("Manufacturer", True),
+        ("ComputerType", True),
+        ("EquipmentModel", True),
+        ("RequestType", False),
+        ("TicketType", False),
+        ("State", False),
+        ("ITILCategory", False),
+    ],
+)
+def test_inventory_dropdown_kind_policy(name, allowed):
+    assert inventory_dropdown_allowed(name) is allowed
 
 
 def test_mark_untrusted_adds_notice_without_dropping_keys():
@@ -197,14 +276,30 @@ async def test_generic_list_endpoints_filters_inventory_surface(client_for, glpi
     data = result.data
     paths = {entry["path"] for entry in data["endpoints"]}
     assert "Assets/Computer" in paths
+    assert "Assets/Computer/{id}/Infocom" in paths
+    assert "Assets/Custom/Equipment" in paths
+    assert "Assets/Custom/EquipmentType" in paths
     assert "Dropdowns/Location" in paths
+    assert "Dropdowns/Manufacturer" in paths
+    assert "Dropdowns/ComputerType" in paths
     assert "Administration/Entity" in paths
+    assert "Assets/Computer/{id}/Document" not in paths
+    assert "Dropdowns/RequestType" not in paths
+    assert "Dropdowns/State" not in paths
     assert "Assistance/Ticket" not in paths
     assert "Administration/User" not in paths
     assert "GraphQL" not in paths
+
     computer = next(e for e in data["endpoints"] if e["path"] == "Assets/Computer/{id}")
     assert "DELETE" not in computer["methods"]
     assert "PATCH" in computer["methods"]
+
+    entity = next(e for e in data["endpoints"] if e["path"] == "Administration/Entity")
+    assert entity["methods"] == ["GET"]
+    entity_item = next(
+        e for e in data["endpoints"] if e["path"] == "Administration/Entity/{id}"
+    )
+    assert entity_item["methods"] == ["GET"]
     assert data["content_trust"] == CONTENT_TRUST
 
 
@@ -233,6 +328,93 @@ async def test_generic_tools_deny_unrelated_paths_at_execution(client_for, glpi)
                 "glpi_list_items", {"path": "Assistance/Ticket", "limit": 1}
             )
     assert not glpi.sent("GET", "Assistance/Ticket")
+
+
+async def test_entity_writes_denied_at_execution(client_for, glpi):
+    glpi.post("Administration/Entity", status=201, payload={"id": 9})
+    glpi.patch("Administration/Entity/0", payload={"name": "nope"})
+    async with client_for(inventory_config()) as client:
+        with pytest.raises(ToolError, match="inventory mode"):
+            await client.call_tool(
+                "glpi_create_item",
+                {"path": "Administration/Entity", "payload": {"name": "branch"}},
+            )
+        with pytest.raises(ToolError, match="inventory mode"):
+            await client.call_tool(
+                "glpi_update_item",
+                {
+                    "path": "Administration/Entity",
+                    "item_id": 1,
+                    "payload": {"name": "renamed"},
+                },
+            )
+    assert not glpi.sent("POST", "Administration/Entity")
+    assert not glpi.sent("PATCH", "Administration/Entity/1")
+
+
+async def test_non_inventory_dropdown_and_nested_denied(client_for, glpi):
+    glpi.get(
+        "Dropdowns/RequestType",
+        payload=[],
+        headers={"Content-Range": "0-0/0"},
+    )
+    glpi.get("Assets/Computer/1/Document", payload={"id": 1})
+    async with client_for(inventory_config()) as client:
+        with pytest.raises(ToolError, match="inventory mode"):
+            await client.call_tool(
+                "glpi_list_items", {"path": "Dropdowns/RequestType", "limit": 1}
+            )
+        with pytest.raises(ToolError, match="inventory mode"):
+            await client.call_tool(
+                "glpi_get_item",
+                {"path": "Assets/Computer/1/Document"},
+            )
+    assert not glpi.sent("GET", "Dropdowns/RequestType")
+    assert not glpi.sent("GET", "Assets/Computer/1/Document")
+
+
+async def test_dynamic_inventory_dropdown_and_infocom_still_work(client_for, glpi):
+    glpi.post(
+        "Dropdowns/Location",
+        status=201,
+        payload={"id": 7, "href": "/Dropdowns/Location/7"},
+    )
+    glpi.post(
+        "Dropdowns/ComputerType",
+        status=201,
+        payload={"id": 3, "href": "/Dropdowns/ComputerType/3"},
+    )
+    glpi.post(
+        "Assets/Custom/Equipment",
+        status=201,
+        payload={"id": 11, "href": "/Assets/Custom/Equipment/11"},
+    )
+    glpi.get("Assets/Computer/1/Infocom", payload={"warranty_duration": 12})
+    async with client_for(inventory_config()) as client:
+        loc = await client.call_tool(
+            "glpi_create_item",
+            {"path": "Dropdowns/Location", "payload": {"name": "Room Z"}},
+        )
+        ctype = await client.call_tool(
+            "glpi_create_item",
+            {"path": "Dropdowns/ComputerType", "payload": {"name": "Rackmount"}},
+        )
+        equip = await client.call_tool(
+            "glpi_create_item",
+            {
+                "path": "Assets/Custom/Equipment",
+                "payload": {"name": "field-unit"},
+            },
+        )
+        infocom = await client.call_tool(
+            "glpi_get_item", {"path": "Assets/Computer/1/Infocom"}
+        )
+
+    assert loc.data["id"] == 7
+    assert ctype.data["id"] == 3
+    assert equip.data["id"] == 11
+    assert infocom.data["warranty_duration"] == 12
+    assert loc.data["content_trust"] == CONTENT_TRUST
 
 
 async def test_generic_create_allows_assets_and_marks_untrusted(client_for, glpi):
@@ -274,4 +456,3 @@ async def test_graphql_refused_in_inventory_mode_even_if_listed(glpi):
                 "glpi_graphql_query", {"query": "{ Computer { id } }"}
             )
     assert not glpi.sent("POST", "GraphQL")
-
