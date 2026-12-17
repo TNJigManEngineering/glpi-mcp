@@ -84,6 +84,14 @@ class GlpiConfig(BaseModel):
         False,
         description="Dry-run mode: write tools only simulate changes (true/false)",
     )
+    inventory_mode: bool = Field(
+        False,
+        description=(
+            "Inventory-only mode: assets, dropdowns, locations, entities and "
+            "schema discovery with create/update; no delete, purge, GraphQL or "
+            "unrelated administrative/ITIL surfaces"
+        ),
+    )
     disabled_tags: set[str] = Field(
         default_factory=set, description="Set of tags to disable tools for"
     )

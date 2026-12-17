@@ -27,6 +27,9 @@ from glpi_mcp.rsql import combine
 from glpi_mcp.tools.errors import describe
 
 READ_ONLY_TAG = "read-only"
+# Destructive delete/purge tools. Inventory mode disables this tag so create
+# and update stay available while trash/purge tools are withheld.
+DELETE_TAG = "delete"
 
 READ_ANNOTATIONS = {
     "readOnlyHint": True,

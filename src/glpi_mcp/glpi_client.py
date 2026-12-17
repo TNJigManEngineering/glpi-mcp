@@ -979,6 +979,7 @@ def get_glpi_config_from_env() -> GlpiConfig:
         user_agent=env_str("GLPI_USER_AGENT"),
         read_only_mode=env_bool("READ_ONLY_MODE", default=False),
         dry_run_mode=env_bool("DRY_RUN_MODE", default=False),
+        inventory_mode=env_bool("INVENTORY_MODE", default=False),
         disabled_tags=disabled_tags,
         response_max_size=response_max_size,
         rate_limit_enabled=rate_limit_enabled,
