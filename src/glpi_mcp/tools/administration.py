@@ -209,6 +209,37 @@ def register_administration_tools(
         except Exception as e:
             await fail(ctx, f"Error getting group {group_id}", e)
 
+    if config.inventory_mode and config.allow_root_entity_create and not config.read_only_mode:
+
+        @mcp.tool(
+            tags={"glpi", "administration", "entities", "write"},
+            annotations=common.CREATE_ANNOTATIONS,
+        )
+        async def glpi_create_root_child_entity(
+            ctx: Context,
+            name: Annotated[str, Field(min_length=1, max_length=255)],
+        ) -> dict:
+            """Create one direct child of Root. Check visibility afterwards before adding assets."""
+            name = name.strip()
+            if not name or not name.isprintable() or ">" in name:
+                raise ValueError("Expected a single printable entity name.")
+            try:
+                page = await search(
+                    "Administration/Entity", None, None, None, None, None, 0, 100
+                )
+                rows = page["results"]
+                if page["total"] != len(rows) or not any(r["id"] == 0 for r in rows):
+                    raise ValueError("Cannot verify Root and the full visible entity list.")
+                if any(r["name"].strip().casefold() == name.casefold() for r in rows):
+                    raise ValueError("A visible entity already has that name.")
+                async with GlpiClient(config, transport=transport) as glpi:
+                    result = await glpi.post(
+                        "Administration/Entity", json={"name": name, "parent": {"id": 0}}
+                    )
+                return mark_untrusted({"created": result})
+            except Exception as e:
+                await fail(ctx, "Check entity list before retrying creation", e)
+
     @mcp.tool(
         tags={"glpi", "administration", "entities", READ_ONLY_TAG},
         annotations=READ_ANNOTATIONS,

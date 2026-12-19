@@ -456,3 +456,18 @@ async def test_graphql_refused_in_inventory_mode_even_if_listed(glpi):
                 "glpi_graphql_query", {"query": "{ Computer { id } }"}
             )
     assert not glpi.sent("POST", "GraphQL")
+
+
+@pytest.mark.parametrize(
+    ("options", "visible"),
+    [
+        ({}, False),
+        ({"allow_root_entity_create": True}, True),
+        ({"allow_root_entity_create": True, "read_only_mode": True}, False),
+    ],
+)
+async def test_root_child_creation_visibility(client_for, options, visible):
+    async with client_for(inventory_config(**options)) as client:
+        names = {tool.name for tool in await client.list_tools()}
+    assert ("glpi_create_root_child_entity" in names) is visible
+    assert "POST" not in inventory_methods_for_path("Administration/Entity")
