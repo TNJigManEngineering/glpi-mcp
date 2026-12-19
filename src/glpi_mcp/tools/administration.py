@@ -13,9 +13,12 @@ from pydantic import Field
 from glpi_mcp.glpi_client import GlpiClient
 from glpi_mcp.inventory import mark_untrusted
 from glpi_mcp.models import GlpiConfig
+from glpi_mcp.root_entity import create_root_child_entity
+from glpi_mcp.root_entity import root_child_create_enabled
 from glpi_mcp.rsql import build_filter
 from glpi_mcp.rsql import combine
 from glpi_mcp.tools import common
+from glpi_mcp.tools.common import CREATE_ANNOTATIONS
 from glpi_mcp.tools.common import READ_ANNOTATIONS
 from glpi_mcp.tools.common import READ_ONLY_TAG
 from glpi_mcp.tools.common import FieldsArg
@@ -33,6 +36,7 @@ from glpi_mcp.tools.errors import fail
 
 def _maybe_untrusted(config: GlpiConfig, payload: Any) -> Any:
     return mark_untrusted(payload) if config.inventory_mode else payload
+
 
 # Login names GLPI's /User/username/{username} route accepts.
 USERNAME_ROUTE = re.compile(r"^[A-Za-z0-9_]+$")
@@ -258,6 +262,39 @@ def register_administration_tools(
                 )
         except Exception as e:
             await fail(ctx, f"Error getting entity {entity_id}", e)
+
+    if root_child_create_enabled(config):
+
+        @mcp.tool(
+            tags={"glpi", "administration", "entities", "write"},
+            annotations=CREATE_ANNOTATIONS,
+        )
+        async def glpi_create_root_child_entity(
+            ctx: Context,
+            name: Annotated[
+                str,
+                Field(
+                    description=(
+                        "Name of the new entity. The parent is always Root "
+                        "(id 0). No other fields are accepted."
+                    )
+                ),
+            ],
+        ) -> dict:
+            """Create one direct child of the Root entity.
+
+            Available only in inventory mode when ALLOW_ROOT_ENTITY_CREATE is
+            enabled. Generic Administration/Entity writes stay refused. The
+            tool validates the name, proves Root is visible, pages the visible
+            entity list, refuses a duplicate Root-level name, creates the
+            entity, then reads it back. A create whose readback fails is
+            reported separately from a fully verified create.
+            """
+            try:
+                result = await create_root_child_entity(config, transport, name)
+                return _maybe_untrusted(config, result)
+            except Exception as e:
+                await fail(ctx, "Error creating Root child entity", e)
 
     @mcp.tool(
         tags={"glpi", "administration", "profiles", READ_ONLY_TAG},

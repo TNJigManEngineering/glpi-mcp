@@ -124,6 +124,13 @@
           "isSecret": false
         },
         {
+          "name": "ALLOW_ROOT_ENTITY_CREATE",
+          "description": "Opt-in Root-child entity create in inventory mode; generic entity writes stay disabled",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "DISABLED_TAGS",
           "description": "Comma-separated list of tags to disable tools for",
           "isRequired": false,
@@ -296,6 +303,13 @@
         {
           "name": "INVENTORY_MODE",
           "description": "Inventory-only tools: assets, dropdowns, locations, entities; create/update allowed; delete, purge and GraphQL disabled",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "ALLOW_ROOT_ENTITY_CREATE",
+          "description": "Opt-in Root-child entity create in inventory mode; generic entity writes stay disabled",
           "default": "false",
           "isRequired": false,
           "isSecret": false
@@ -494,6 +508,13 @@
         {
           "name": "INVENTORY_MODE",
           "description": "Inventory-only tools: assets, dropdowns, locations, entities; create/update allowed; delete, purge and GraphQL disabled",
+          "default": "false",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "ALLOW_ROOT_ENTITY_CREATE",
+          "description": "Opt-in Root-child entity create in inventory mode; generic entity writes stay disabled",
           "default": "false",
           "isRequired": false,
           "isSecret": false

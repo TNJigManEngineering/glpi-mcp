@@ -88,6 +88,7 @@ def register_session_tools(
                 "read_only_mode": config.read_only_mode,
                 "dry_run_mode": config.dry_run_mode,
                 "inventory_mode": config.inventory_mode,
+                "allow_root_entity_create": config.allow_root_entity_create,
             }
         except Exception as e:
             await fail(ctx, "Error reading GLPI server info", e)

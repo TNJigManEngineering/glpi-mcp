@@ -231,6 +231,9 @@ DRY_RUN_MODE=false
 # Inventory Mode (assets/dropdowns/entities; no delete/purge/GraphQL)
 INVENTORY_MODE=false
 
+# Opt-in Root-child entity create; inventory mode only; default false
+ALLOW_ROOT_ENTITY_CREATE=false
+
 # Disabled Tags
 # Example: DISABLED_TAGS=assets,knowledgebase,graphql
 DISABLED_TAGS=
@@ -348,6 +351,8 @@ Projects and project tasks (the Gantt module) with their separate teams. A team 
 - `glpi_search_users` / `glpi_get_user`: Find users; get one by ID or login
 - `glpi_search_groups` / `glpi_get_group`: Find groups; get one by ID
 - `glpi_search_entities` / `glpi_get_entity`: Find entities; get one by ID
+- `glpi_create_root_child_entity`: Create one direct child of Root; inventory
+  mode only, and only when `ALLOW_ROOT_ENTITY_CREATE=true`
 - `glpi_list_profiles`: Profiles (sets of rights)
 
 ### Knowledge Base
@@ -541,16 +546,30 @@ When enabled:
   to inventory `Assets` paths (including custom definitions and Infocom),
   inventory dropdowns (`Location`, `Manufacturer`, `*Type`, `*Model`), and
   read-only `Administration/Entity*`
-- Create and update remain available for assets and those dropdowns; entities
-  are read-only; delete, purge and GraphQL are withheld (discovery and
-  execution both enforce this)
+- Create and update remain available for assets and those dropdowns; generic
+  entity create/update stay refused; delete, purge and GraphQL are withheld
+  (discovery and execution both enforce this)
+- Optional `ALLOW_ROOT_ENTITY_CREATE=true` registers
+  `glpi_create_root_child_entity`, which accepts only a name and always
+  parents the new entity under Root (id 0). The flag defaults to false, is
+  ignored unless inventory mode is on, and stays hidden in read-only mode.
+  Dry-run simulates the POST and sends no write. The tool pages the visible
+  entity list, refuses a duplicate Root-level name, then reads the new
+  entity back and checks that the returned id, name and Root parent match.
+  A successful create whose readback fails or mismatches is reported as
+  created but not ready for asset placement.
+- The GLPI profile must see Root and every Root child. GLPI `total` is the
+  visible count, so a hidden sibling with the same name cannot be detected
+  at the connector layer. Creating an entity does not by itself grant the
+  profile rights on that entity.
 - Asset types, dropdown values, manufacturers, models and locations are still
   discovered dynamically from GLPI (nothing household- or entity-specific is
   hard-coded)
 - Tool results mark GLPI-sourced text as untrusted data for the model
 
 Keep Tower-specific compose, secrets and tunnel settings outside this
-repository; configure `INVENTORY_MODE` in the deployment environment only.
+repository; configure `INVENTORY_MODE` and `ALLOW_ROOT_ENTITY_CREATE` in the
+deployment environment only.
 
 ### Tag-Based Tool Filtering
 

@@ -3,8 +3,9 @@
 When ``INVENTORY_MODE`` is enabled the server keeps asset, inventory dropdown,
 location, entity and schema-discovery tools, allows create/update on assets and
 inventory taxonomy, and refuses delete, purge, GraphQL and unrelated High-Level
-API surfaces. Entity access is read-only. Restrictions apply both when listing
-tools and when a generic tool runs.
+API surfaces. Generic entity access is read-only. An optional dedicated tool
+may create a direct child of Root when the operator opts in. Restrictions
+apply both when listing tools and when a generic tool runs.
 """
 
 from __future__ import annotations
@@ -130,7 +131,8 @@ def inventory_methods_for_path(path: str) -> tuple[str, ...] | None:
     * ``Assets/…`` collections and items: GET/POST/PATCH (items: GET/PATCH);
       nested sub-resources only when listed in ``INVENTORY_ASSET_NESTED``.
     * ``Dropdowns/{Location|Manufacturer|*Type|*Model}``: GET/POST/PATCH.
-    * ``Administration/Entity…``: GET only.
+    * ``Administration/Entity…``: GET only. Dedicated Root-child create, when
+      opted in, does not open generic Entity POST/PATCH.
     """
     parts = _path_parts(path)
     if not parts:

@@ -92,6 +92,14 @@ class GlpiConfig(BaseModel):
             "unrelated administrative/ITIL surfaces"
         ),
     )
+    allow_root_entity_create: bool = Field(
+        False,
+        description=(
+            "Opt-in for creating direct children of Root in inventory mode. "
+            "Ignored unless INVENTORY_MODE is true. Generic entity writes stay "
+            "disabled. Default false."
+        ),
+    )
     disabled_tags: set[str] = Field(
         default_factory=set, description="Set of tags to disable tools for"
     )
