@@ -555,7 +555,8 @@ When enabled:
   ignored unless inventory mode is on, and stays hidden in read-only mode.
   Dry-run simulates the POST and sends no write. The tool pages the visible
   entity list, refuses a duplicate Root-level name, then reads the new
-  entity back. A successful create whose readback fails is reported as
+  entity back and checks that the returned id, name and Root parent match.
+  A successful create whose readback fails or mismatches is reported as
   created but not ready for asset placement.
 - The GLPI profile must see Root and every Root child. GLPI `total` is the
   visible count, so a hidden sibling with the same name cannot be detected

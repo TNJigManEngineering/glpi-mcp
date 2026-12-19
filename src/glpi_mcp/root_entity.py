@@ -24,6 +24,15 @@ ENTITY_NAME_MAX_LENGTH = 255
 ENTITY_LIST_PAGE_SIZE = 100
 # Completename joins ancestors with this separator; a name must not contain it.
 COMPLETENAME_SEPARATOR = ">"
+# Readback happens after a successful create. Transport failures must not hide
+# the created id or trigger another POST.
+READBACK_ERRORS = (
+    GlpiAPIError,
+    ValueError,
+    TimeoutError,
+    httpx2.HTTPError,
+    httpx2.InvalidURL,
+)
 
 
 def root_child_create_enabled(config: GlpiConfig) -> bool:
@@ -69,15 +78,28 @@ def names_match(left: str, right: str) -> bool:
     )
 
 
+def is_entity_id(value: Any, *, allow_root: bool = False) -> bool:
+    """Whether ``value`` is a real GLPI entity id.
+
+    ``bool`` is a subclass of ``int``, so ``True`` and ``False`` are rejected.
+    Root id 0 is valid only when ``allow_root`` is set.
+    """
+    if not isinstance(value, int) or isinstance(value, bool):
+        return False
+    if allow_root:
+        return value >= ROOT_ENTITY_ID
+    return value > ROOT_ENTITY_ID
+
+
 def entity_parent_id(row: dict[str, Any]) -> int | None:
     """Read a High-Level API parent reference, if present."""
     parent = row.get("parent")
     if isinstance(parent, dict):
         parent_id = parent.get("id")
-        if isinstance(parent_id, int):
+        if is_entity_id(parent_id, allow_root=True):
             return parent_id
         return None
-    if isinstance(parent, int):
+    if is_entity_id(parent, allow_root=True):
         return parent
     return None
 
@@ -92,7 +114,7 @@ def parse_entity_row(row: Any) -> dict[str, Any]:
         raise ValueError("GLPI returned an entity row that is not an object.")
     entity_id = row.get("id")
     name = row.get("name")
-    if not isinstance(entity_id, int):
+    if not is_entity_id(entity_id, allow_root=True):
         raise ValueError("GLPI returned an entity without a numeric id.")
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"GLPI returned entity {entity_id} without a name.")
@@ -196,14 +218,17 @@ def root_child_name_conflict(
 
 
 def created_id(result: Any) -> int | None:
-    """Read the new id from a create envelope or GLPI body."""
+    """Read the new id from a create envelope or GLPI body.
+
+    Root id 0, negative ids and booleans are not valid created children.
+    """
     if not isinstance(result, dict):
         return None
     entity_id = result.get("id")
-    if isinstance(entity_id, int):
+    if is_entity_id(entity_id):
         return entity_id
     nested = result.get("result")
-    if isinstance(nested, dict) and isinstance(nested.get("id"), int):
+    if isinstance(nested, dict) and is_entity_id(nested.get("id")):
         return nested["id"]
     return None
 
@@ -257,14 +282,16 @@ async def recover_after_ambiguous_write(
 async def verify_created_entity(
     glpi: GlpiClient, entity_id: int, name: str
 ) -> dict[str, Any]:
-    """Read back a created entity and check name and Root parent."""
+    """Read back a created entity and check id, name and Root parent."""
     item = await glpi.get(f"{ENTITY_COLLECTION}/{entity_id}")
     parsed = parse_entity_row(item)
+    id_ok = parsed["id"] == entity_id
     name_ok = names_match(parsed["name"], name)
     parent_ok = parsed["parent_id"] == ROOT_ENTITY_ID
     return {
         "entity": item if isinstance(item, dict) else parsed,
-        "visibility_verified": True,
+        "visibility_verified": id_ok,
+        "id_verified": id_ok,
         "parent_verified": parent_ok,
         "name_verified": name_ok,
         "parsed": parsed,
@@ -291,6 +318,7 @@ def success_envelope(
         envelope.update(
             {
                 "visibility_verified": False,
+                "id_verified": False,
                 "parent_verified": False,
                 "ready_for_asset_placement": False,
                 "message": (
@@ -303,17 +331,24 @@ def success_envelope(
         return envelope
 
     envelope["entity"] = verification["entity"]
-    envelope["visibility_verified"] = True
+    envelope["visibility_verified"] = verification["visibility_verified"]
+    envelope["id_verified"] = verification["id_verified"]
     envelope["parent_verified"] = verification["parent_verified"]
     envelope["name_verified"] = verification["name_verified"]
-    ready = verification["parent_verified"] and verification["name_verified"]
+    ready = (
+        verification["id_verified"]
+        and verification["parent_verified"]
+        and verification["name_verified"]
+    )
     envelope["ready_for_asset_placement"] = ready
     if ready:
-        envelope["message"] = f"Created Root child {entity_id} and verified its parent."
+        envelope["message"] = (
+            f"Created Root child {entity_id} and verified its id and parent."
+        )
     else:
         envelope["message"] = (
             f"Entity {entity_id} was created, but readback did not confirm "
-            "the expected Root parent or name. Do not place assets in it "
+            "the expected id, Root parent or name. Do not place assets in it "
             "until an operator inspects the entity in GLPI."
         )
     return envelope
@@ -386,9 +421,15 @@ async def create_root_child_entity(
             entity_id = recovered_row["id"]
             recovered = True
 
+        if not is_entity_id(entity_id):
+            raise ValueError(
+                "GLPI did not return a usable created entity id. "
+                "Do not retry until the entity tree is inspected in GLPI."
+            )
+
         try:
             verification = await verify_created_entity(glpi, entity_id, normalized)
-        except (GlpiAPIError, ValueError):
+        except READBACK_ERRORS:
             return success_envelope(
                 entity_id=entity_id,
                 name=normalized,

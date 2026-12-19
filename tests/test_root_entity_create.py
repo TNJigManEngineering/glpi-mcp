@@ -1,5 +1,8 @@
 """Controlled Root-child entity create in inventory mode."""
 
+import asyncio
+
+import httpx2
 import pytest
 from fastmcp import Client
 from fastmcp import FastMCP
@@ -10,6 +13,7 @@ from glpi_mcp.inventory import CONTENT_TRUST
 from glpi_mcp.inventory import inventory_methods_for_path
 from glpi_mcp.models import GlpiConfig
 from glpi_mcp.root_entity import create_root_child_entity
+from glpi_mcp.root_entity import created_id
 from glpi_mcp.root_entity import normalize_entity_name
 from glpi_mcp.tools import common
 from glpi_mcp.tools import register_tools
@@ -48,6 +52,31 @@ def write_requests(glpi) -> list:
         for request in glpi.api_requests()
         if request.method in {"POST", "PATCH", "PUT", "DELETE"}
     ]
+
+
+def fail_readback(glpi, entity_id: int, error_factory) -> None:
+    """Raise a transport error on GET of the created entity."""
+    path = glpi.path(f"{ENTITY}/{entity_id}")
+
+    def handler(request: httpx2.Request):
+        if request.method == "GET" and request.url.path == path:
+            glpi.handle(request)
+            raise error_factory(request)
+        return glpi.handle(request)
+
+    glpi.transport = httpx2.MockTransport(handler)
+
+
+def delay_readback(glpi, entity_id: int, delay: float) -> None:
+    """Make GET of the created entity exceed the client timeout."""
+    path = glpi.path(f"{ENTITY}/{entity_id}")
+
+    async def handler(request: httpx2.Request):
+        if request.method == "GET" and request.url.path == path:
+            await asyncio.sleep(delay)
+        return glpi.handle(request)
+
+    glpi.transport = httpx2.MockTransport(handler)
 
 
 @pytest.mark.parametrize(
@@ -115,6 +144,7 @@ async def test_successful_create_reads_back_and_verifies_parent(client_for, glpi
     assert data["created"] is True
     assert data["id"] == 9
     assert data["visibility_verified"] is True
+    assert data["id_verified"] is True
     assert data["parent_verified"] is True
     assert data["ready_for_asset_placement"] is True
     assert data["content_trust"] == CONTENT_TRUST
@@ -242,9 +272,11 @@ async def test_readback_failure_is_distinct_from_verified_create(client_for, glp
     assert data["created"] is True
     assert data["id"] == 15
     assert data["visibility_verified"] is False
+    assert data["id_verified"] is False
     assert data["ready_for_asset_placement"] is False
     assert "could not read it back" in data["message"]
     assert data["content_trust"] == CONTENT_TRUST
+    assert len(glpi.sent("POST", ENTITY)) == 1
 
 
 async def test_dry_run_sends_zero_write_requests(client_for, glpi):
@@ -328,6 +360,90 @@ async def test_read_only_execution_guard(glpi):
             create_config(read_only_mode=True), glpi.transport, "Nope"
         )
     assert write_requests(glpi) == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"id": 0},
+        {"id": -4},
+        {"id": True},
+        {"id": False},
+        {"result": {"id": 0}},
+        {"result": {"id": True}},
+    ],
+)
+def test_created_id_rejects_invalid_values(payload):
+    assert created_id(payload) is None
+
+
+def test_created_id_accepts_positive_child_id():
+    assert created_id({"id": 12}) == 12
+    assert created_id({"result": {"id": 12}}) == 12
+
+
+async def test_readback_timeout_preserves_created_id(client_for, glpi):
+    seed_tree(glpi, [entity_row(0, "Root entity")])
+    glpi.post(ENTITY, status=201, payload={"id": 12, "href": f"/{ENTITY}/12"})
+    glpi.get(f"{ENTITY}/12", payload=entity_row(12, "Timeout Child", 0))
+    delay_readback(glpi, 12, 0.3)
+    async with client_for(create_config(timeout=0.1)) as client:
+        result = await client.call_tool(TOOL, {"name": "Timeout Child"})
+    data = result.data
+    assert data["created"] is True
+    assert data["id"] == 12
+    assert data["visibility_verified"] is False
+    assert data["ready_for_asset_placement"] is False
+    assert "could not read it back" in data["message"]
+    assert len(glpi.sent("POST", ENTITY)) == 1
+
+
+@pytest.mark.parametrize(
+    "error_factory",
+    [
+        lambda request: httpx2.ReadTimeout("timed out", request=request),
+        lambda request: httpx2.ConnectError("connection lost", request=request),
+    ],
+)
+async def test_readback_transport_error_preserves_created_id(
+    client_for, glpi, error_factory
+):
+    seed_tree(glpi, [entity_row(0, "Root entity")])
+    glpi.post(ENTITY, status=201, payload={"id": 12, "href": f"/{ENTITY}/12"})
+    fail_readback(glpi, 12, error_factory)
+    async with client_for(create_config()) as client:
+        result = await client.call_tool(TOOL, {"name": "Transport Child"})
+    data = result.data
+    assert data["created"] is True
+    assert data["id"] == 12
+    assert data["visibility_verified"] is False
+    assert data["ready_for_asset_placement"] is False
+    assert len(glpi.sent("POST", ENTITY)) == 1
+
+
+async def test_readback_id_mismatch_is_not_ready(client_for, glpi):
+    seed_tree(glpi, [entity_row(0, "Root entity")])
+    glpi.post(ENTITY, status=201, payload={"id": 12, "href": f"/{ENTITY}/12"})
+    glpi.get(f"{ENTITY}/12", payload=entity_row(99, "Mismatch Child", 0))
+    async with client_for(create_config()) as client:
+        result = await client.call_tool(TOOL, {"name": "Mismatch Child"})
+    data = result.data
+    assert data["created"] is True
+    assert data["id"] == 12
+    assert data["id_verified"] is False
+    assert data["ready_for_asset_placement"] is False
+    assert len(glpi.sent("POST", ENTITY)) == 1
+
+
+@pytest.mark.parametrize("bad_id", [0, -3, True, False])
+async def test_invalid_created_id_does_not_place_or_repost(client_for, glpi, bad_id):
+    seed_tree(glpi, [entity_row(0, "Root entity")])
+    glpi.post(ENTITY, status=201, payload={"id": bad_id})
+    async with client_for(create_config()) as client:
+        with pytest.raises(ToolError, match=r"created entity id|not visible"):
+            await client.call_tool(TOOL, {"name": "Bad Id Child"})
+
+    assert len(glpi.sent("POST", ENTITY)) == 1
 
 
 def test_allow_root_entity_create_from_env(monkeypatch):
