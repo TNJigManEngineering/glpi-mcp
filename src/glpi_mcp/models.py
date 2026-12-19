@@ -84,6 +84,7 @@ class GlpiConfig(BaseModel):
         False,
         description="Dry-run mode: write tools only simulate changes (true/false)",
     )
+    allow_root_entity_create: bool = False
     inventory_mode: bool = Field(
         False,
         description=(
