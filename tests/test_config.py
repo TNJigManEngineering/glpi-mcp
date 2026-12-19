@@ -29,6 +29,7 @@ CONFIG_VARS = (
     "READ_ONLY_MODE",
     "DRY_RUN_MODE",
     "INVENTORY_MODE",
+    "ALLOW_ROOT_ENTITY_CREATE",
     "DISABLED_TAGS",
     "RESPONSE_MAX_SIZE",
     "RATE_LIMIT_ENABLED",
@@ -84,6 +85,7 @@ def test_defaults():
         "READ_ONLY_MODE",
         "DRY_RUN_MODE",
         "INVENTORY_MODE",
+        "ALLOW_ROOT_ENTITY_CREATE",
         "RATE_LIMIT_ENABLED",
         "TOOL_SEARCH_ENABLED",
     ],
@@ -104,6 +106,7 @@ def test_blank_settings_fall_back_to_defaults(monkeypatch):
     assert config.verify_ssl is True
     assert config.read_only_mode is False
     assert config.inventory_mode is False
+    assert config.allow_root_entity_create is False
     assert config.entity_id is None
 
 

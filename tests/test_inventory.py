@@ -257,6 +257,7 @@ async def test_inventory_mode_hides_unrelated_and_delete_tools(client_for):
     assert "glpi_search_kb_articles" not in names
     assert "glpi_download_document" not in names
     assert "glpi_search_projects" not in names
+    assert "glpi_create_root_child_entity" not in names
 
 
 async def test_inventory_mode_default_keeps_full_surface(client_for, config):

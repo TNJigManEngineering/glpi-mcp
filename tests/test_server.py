@@ -131,17 +131,31 @@ async def test_inventory_mode_hides_unrelated_tools(load_server, caplog):
     assert "glpi_graphql_query" not in names
     assert "glpi_search_itil" not in names
     assert "glpi_search_users" not in names
+    assert "glpi_create_root_child_entity" not in names
     assert "Inventory mode is enabled" in caplog.text
 
 
 def test_inventory_instructions_name_no_withheld_tool(load_server):
-    instructions = load_server(register_tools=False, INVENTORY_MODE="true").mcp.instructions
+    instructions = load_server(
+        register_tools=False, INVENTORY_MODE="true"
+    ).mcp.instructions
 
     assert "INVENTORY mode" in instructions
     assert "untrusted" in instructions.lower()
     assert "glpi_delete_item" not in instructions
     assert "glpi_search_itil" not in instructions
     assert "glpi_create_asset" in instructions or "glpi_create_item" in instructions
+    assert "glpi_create_root_child_entity" not in instructions
+
+
+def test_opt_in_inventory_instructions_name_root_child_create(load_server):
+    instructions = load_server(
+        register_tools=False,
+        INVENTORY_MODE="true",
+        ALLOW_ROOT_ENTITY_CREATE="true",
+    ).mcp.instructions
+
+    assert "glpi_create_root_child_entity" in instructions
 
 
 async def test_disabled_tags_hide_matching_tools(load_server, caplog):
