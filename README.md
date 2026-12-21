@@ -741,3 +741,7 @@ Found a security problem? Please report it privately as described in [SECURITY.m
 ## 📜 License
 
 MIT License - see [LICENSE](https://github.com/mhajder/glpi-mcp/blob/main/LICENSE) for details.
+
+## Repository scope
+
+This repository owns the glpi-mcp application. TNJigMan owns deployment configuration, installers and operational automation for OpenProject Next, GLPI and their MCP integrations. Each application repository owns its source, tests, dependencies, build definitions and releases. Deploy pinned application revisions. Review historical assets for other applications only after formal adoption in GLPI.
